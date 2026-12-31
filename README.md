@@ -106,6 +106,7 @@ Requires iOS 17 or later. The iPhone Duo features need iOS 27.1.
 - Built-in gamepad with press highlight and sliding from one button to the next.
 - **Layout editor:**
   - Drag, resize, fade or hide each control.
+  - Drag, resize or fade the ••• button too.
   - Snapping guides and undo.
   - Named layouts with templates, and JSON import and export.
 - **Widgets** you can place anywhere:

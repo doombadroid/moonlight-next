@@ -876,6 +876,9 @@ static float* const MN_GROUP_Y[] = { &D_PAD_CENTER_Y, &BUTTON_CENTER_Y, &LS_CENT
                                      &L1_Y, &L2_Y, &R1_Y, &R2_Y, &L3_Y, &R3_Y };
 static const int MN_GROUP_COUNT = sizeof(MN_GROUPS) / sizeof(MN_GROUPS[0]);
 
+// Not a group: StreamFrameViewController draws and drags it
+NSString* const MNMenuButtonControl = @"menu";
+
 static int MNGroupIndex(NSString* name) {
     for (int i = 0; i < MN_GROUP_COUNT; i++) {
         if ([MN_GROUPS[i] isEqualToString:name]) {
@@ -1068,6 +1071,9 @@ static id MNEntryFromStyle(MNControlStyle s) {
 }
 
 - (void) notifyEditor {
+    if (self.layoutChanged != nil) {
+        self.layoutChanged();
+    }
     if (self.editorChanged != nil) {
         self.editorChanged();
     }
@@ -1140,11 +1146,14 @@ static id MNEntryFromStyle(MNControlStyle s) {
 }
 
 - (void) selectControl:(NSString*)control {
-    _selected = control != nil && MNGroupIndex(control) >= 0 ? control : nil;
+    _selected = control != nil && (MNGroupIndex(control) >= 0 || [control isEqualToString:MNMenuButtonControl]) ? control : nil;
     [self refreshLayout];
 }
 
 - (NSString*) displayNameForControl:(NSString*)control {
+    if ([control isEqualToString:MNMenuButtonControl]) {
+        return @"Menu"; // short: the editor bar is narrow on a folded iPhone Duo
+    }
     int i = MNGroupIndex(control);
     return i >= 0 ? MN_GROUP_NAMES[i] : control;
 }
@@ -1179,6 +1188,22 @@ static id MNEntryFromStyle(MNControlStyle s) {
     [self pushUndo];
     MNControlStyle style = [self styleForGroup:control];
     style.hidden = hidden;
+    [self setStyle:style forGroup:control];
+    [self refreshLayout];
+}
+
+- (BOOL) controlCanHide:(NSString*)control {
+    return ![control isEqualToString:MNMenuButtonControl];
+}
+
+- (CGPoint) offsetForControl:(NSString*)control {
+    return [self styleForGroup:control].offset;
+}
+
+// Doesn't record an undo step, like the slider setters
+- (void) setOffset:(CGPoint)offset forControl:(NSString*)control {
+    MNControlStyle style = [self styleForGroup:control];
+    style.offset = offset;
     [self setStyle:style forGroup:control];
     [self refreshLayout];
 }

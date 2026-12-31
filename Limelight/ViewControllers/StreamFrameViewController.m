@@ -41,6 +41,17 @@
 @end
 
 #if !TARGET_OS_TV
+// The ••• button. Drawn smaller than a fingertip, it still takes touches 44 points across.
+@interface MNStreamMenuButton : UIButton
+@end
+
+@implementation MNStreamMenuButton
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    CGFloat dx = MIN(0, (self.bounds.size.width - 44) / 2), dy = MIN(0, (self.bounds.size.height - 44) / 2);
+    return CGRectContainsPoint(CGRectInset(self.bounds, dx, dy), point);
+}
+@end
+
 @interface StreamFrameViewController () <UIEditMenuInteractionDelegate>
 @end
 #endif
@@ -67,6 +78,10 @@
 #if !TARGET_OS_TV
     UIScreenEdgePanGestureRecognizer *_exitSwipeRecognizer;
     UIButton *_menuButton;
+    UIMenu *_streamMenu;
+    CGRect _menuArea;                      // the part of the view the stream has
+    UIPanGestureRecognizer *_menuDrag;     // moves the button, only in the layout editor
+    CGPoint _menuDragStart;                // its offset when the drag began
     UIViewController *_layoutEditorBar;
     __weak OnScreenControls *_layoutEditorControls;
     NSLayoutConstraint *_layoutEditorBarTop;
@@ -365,10 +380,8 @@
     }
 
 #if !TARGET_OS_TV
-    // Top-right inside the safe area and clear of the camera cut-out (an occlusion region,
-    // not part of the safe area, on the iPhone Duo's outer display)
-    UIEdgeInsets safe = [OnScreenControls obstructedInsetsForView:self.view];
-    _menuButton.frame = CGRectMake(bounds.size.width - safe.right - 16 - 44, safe.top + 10, 44, 44);
+    _menuArea = bounds;
+    [self layoutMenuButton];
     [self.view bringSubviewToFront:_menuButton];
     MNQuickMenu.shared.wheelArea = [self.view convertRect:bounds toView:nil];
     if (_layoutEditorBar != nil) {
@@ -384,14 +397,10 @@
 
 #if !TARGET_OS_TV
 - (void)setupMenuButton {
-    _menuButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    UIImageSymbolConfiguration* symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold];
-    [_menuButton setImage:[UIImage systemImageNamed:@"ellipsis" withConfiguration:symbolConfig] forState:UIControlStateNormal];
+    _menuButton = [MNStreamMenuButton buttonWithType:UIButtonTypeSystem];
+    [_menuButton setImage:[UIImage systemImageNamed:@"ellipsis"] forState:UIControlStateNormal];
     _menuButton.tintColor = [UIColor whiteColor];
     _menuButton.backgroundColor = [UIColor colorWithWhite:0 alpha:0.55];
-    _menuButton.layer.cornerRadius = 22;
-    _menuButton.layer.borderWidth = 1;
-    _menuButton.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.25].CGColor;
     _menuButton.accessibilityLabel = @"Stream menu";
     _menuButton.showsMenuAsPrimaryAction = YES;
 
@@ -471,9 +480,85 @@
             quitAction,
         ]]);
     };
-    _menuButton.menu = [UIMenu menuWithChildren:@[[UIDeferredMenuElement elementWithUncachedProvider:_menuProvider]]];
+    _streamMenu = [UIMenu menuWithChildren:@[[UIDeferredMenuElement elementWithUncachedProvider:_menuProvider]]];
+    _menuButton.menu = _streamMenu;
+
+    // In the layout editor the button is dragged and selected like a control instead
+    [_menuButton addTarget:self action:@selector(menuButtonTapped) forControlEvents:UIControlEventTouchUpInside];
+    _menuDrag = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(menuButtonDragged:)];
+    _menuDrag.maximumNumberOfTouches = 1;
+    _menuDrag.enabled = NO;
+    [_menuButton addGestureRecognizer:_menuDrag];
+    [_streamView layoutControls].layoutChanged = ^{ [weakSelf layoutMenuButton]; };
 
     [self.view addSubview:_menuButton];
+}
+
+// Where the button may go: inside the safe area and clear of the camera cut-out (an occlusion
+// region, not part of the safe area, on the iPhone Duo's outer display), so it's always in reach
+- (CGRect)menuButtonFrameWithOffset:(CGPoint)offset scale:(CGFloat)scale {
+    UIEdgeInsets safe = [OnScreenControls obstructedInsetsForView:self.view];
+    CGFloat size = 44 * scale;
+    // Top-right unless moved
+    CGFloat x = CGRectGetMaxX(_menuArea) - safe.right - 16 - 22 + offset.x - size / 2;
+    CGFloat y = CGRectGetMinY(_menuArea) + safe.top + 10 + 22 + offset.y - size / 2;
+    CGFloat minX = CGRectGetMinX(_menuArea) + safe.left, maxX = CGRectGetMaxX(_menuArea) - safe.right - size;
+    CGFloat minY = CGRectGetMinY(_menuArea) + safe.top, maxY = CGRectGetMaxY(_menuArea) - safe.bottom - size;
+    return CGRectMake(MAX(minX, MIN(x, maxX)), MAX(minY, MIN(y, maxY)), size, size);
+}
+
+// Place, size and opacity come from the on-screen controls' layout, so they follow its posture
+// and game. The opacity of all controls doesn't apply: the menu shouldn't fade with a gamepad.
+- (void)layoutMenuButton {
+    if (CGRectIsEmpty(_menuArea)) {
+        return;
+    }
+    OnScreenControls* osc = [_streamView layoutControls];
+    [osc relayout]; // the posture follows the stream's size, which may just have changed
+    CGFloat scale = osc != nil ? [osc scaleForControl:MNMenuButtonControl] : 1;
+    CGPoint offset = osc != nil ? [osc offsetForControl:MNMenuButtonControl] : CGPointZero;
+    BOOL selected = [osc isEditing] && [[osc selectedControl] isEqualToString:MNMenuButtonControl];
+    _menuButton.frame = [self menuButtonFrameWithOffset:offset scale:scale];
+    _menuButton.alpha = osc != nil ? [osc opacityForControl:MNMenuButtonControl] : 1;
+    [_menuButton setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16 * scale weight:UIImageSymbolWeightSemibold]
+                                 forImageInState:UIControlStateNormal];
+    _menuButton.layer.cornerRadius = 22 * scale;
+    _menuButton.layer.borderWidth = selected ? 2 : 1;
+    _menuButton.layer.borderColor = (selected ? [UIColor colorWithRed:0x8A / 255.0 green:0xB4 / 255.0 blue:1 alpha:1]
+                                              : [UIColor colorWithWhite:1 alpha:0.25]).CGColor;
+}
+
+- (void)setMenuButtonEditing:(BOOL)editing {
+    _menuButton.menu = editing ? nil : _streamMenu;
+    _menuButton.showsMenuAsPrimaryAction = !editing;
+    _menuDrag.enabled = editing;
+}
+
+- (void)menuButtonTapped {
+    if (_layoutEditorBar != nil) {
+        [_layoutEditorControls selectControl:MNMenuButtonControl];
+    }
+}
+
+- (void)menuButtonDragged:(UIPanGestureRecognizer*)drag {
+    OnScreenControls* osc = _layoutEditorControls;
+    if (osc == nil) {
+        return;
+    }
+    CGFloat scale = [osc scaleForControl:MNMenuButtonControl];
+    CGRect home = [self menuButtonFrameWithOffset:CGPointZero scale:1];
+    if (drag.state == UIGestureRecognizerStateBegan) {
+        // From where it shows, which is short of its saved offset when that is out of bounds
+        _menuDragStart = CGPointMake(_menuButton.center.x - CGRectGetMidX(home), _menuButton.center.y - CGRectGetMidY(home));
+        [osc selectControl:MNMenuButtonControl];
+        [osc pushUndo];
+    }
+    if (drag.state == UIGestureRecognizerStateBegan || drag.state == UIGestureRecognizerStateChanged) {
+        CGPoint moved = [drag translationInView:self.view];
+        CGRect frame = [self menuButtonFrameWithOffset:CGPointMake(_menuDragStart.x + moved.x, _menuDragStart.y + moved.y) scale:scale];
+        [osc setOffset:CGPointMake(CGRectGetMidX(frame) - CGRectGetMidX(home), CGRectGetMidY(frame) - CGRectGetMidY(home))
+            forControl:MNMenuButtonControl];
+    }
 }
 
 // The controller quick menu: the ••• menu's actions, for a wheel picked with a stick
@@ -698,7 +783,7 @@ static os_log_t DuoLog(void) {
         [bar.widthAnchor constraintLessThanOrEqualToAnchor:self.view.safeAreaLayoutGuide.widthAnchor constant:-16],
     ]];
     [_layoutEditorBar didMoveToParentViewController:self];
-    _menuButton.hidden = YES;
+    [self setMenuButtonEditing:YES];
 }
 
 - (void)endLayoutEditor {
@@ -710,7 +795,7 @@ static os_log_t DuoLog(void) {
     [_layoutEditorBar.view removeFromSuperview];
     [_layoutEditorBar removeFromParentViewController];
     _layoutEditorBar = nil;
-    _menuButton.hidden = NO;
+    [self setMenuButtonEditing:NO];
 }
 
 - (void)presentStreamSettings {

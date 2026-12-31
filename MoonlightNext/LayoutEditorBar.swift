@@ -333,6 +333,8 @@ private struct LayoutEditorBar: View {
                         if layout[WidgetStore.key] == nil {
                             layout[WidgetStore.key] = osc.layoutDictionary()[WidgetStore.key]
                         }
+                        // Templates arrange the gamepad: the stream menu button stays where it is
+                        layout[MNMenuButtonControl] = osc.layoutDictionary()[MNMenuButtonControl]
                         osc.applyLayoutDictionary(layout)
                         activeLayout = nil
                     }
@@ -408,11 +410,13 @@ private struct LayoutEditorBar: View {
                                               set: { osc.setScale(CGFloat($0), forControl: id) }), in: 0.5...2)
                 slider("Opacity", value: Binding(get: { Double(osc.opacity(forControl: id)) },
                                                  set: { osc.setOpacity(CGFloat($0), forControl: id) }), in: 0.15...1)
-                Button { osc.setHidden(!hidden, forControl: id) } label: {
-                    Image(systemName: hidden ? "eye.slash" : "eye")
+                if osc.controlCanHide(id) {
+                    Button { osc.setHidden(!hidden, forControl: id) } label: {
+                        Image(systemName: hidden ? "eye.slash" : "eye")
+                    }
+                    .buttonStyle(RoundIconStyle(active: hidden))
+                    .accessibilityLabel(hidden ? "Show control" : "Hide control")
                 }
-                .buttonStyle(RoundIconStyle(active: hidden))
-                .accessibilityLabel(hidden ? "Show control" : "Hide control")
                 if osc.controlSupportsToggle(id) {
                     let toggle = osc.isControlToggle(id)
                     Button { osc.setToggle(!toggle, forControl: id) } label: {

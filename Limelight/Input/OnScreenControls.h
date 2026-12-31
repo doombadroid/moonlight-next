@@ -14,6 +14,9 @@ NS_ASSUME_NONNULL_BEGIN
 @class ControllerSupport;
 @class StreamConfiguration;
 
+// The stream menu (•••) button's id in a layout
+extern NSString* const MNMenuButtonControl;
+
 @interface OnScreenControls : NSObject
 
 typedef NS_ENUM(NSInteger, OnScreenControlsLevel) {
@@ -55,7 +58,10 @@ typedef NS_ENUM(NSInteger, OnScreenControlsLevel) {
 
 // Called on every change the editor UI should show: selection, layout, undo stack
 @property (nonatomic, copy, nullable) void (^editorChanged)(void);
-// Ids of the controls the editor can select, in a fixed order
+// Called whenever the layout in use may have changed, editing or not: for the stream menu button,
+// which is a view of its own but keeps its place, size and opacity in the same layout
+@property (nonatomic, copy, nullable) void (^layoutChanged)(void);
+// Ids of the gamepad controls the editor can select, in a fixed order
 + (NSArray<NSString*>*) controlIds NS_SWIFT_NAME(controlIds());
 - (NSString*) currentPosture NS_SWIFT_NAME(currentPosture());
 - (nullable NSString*) selectedControl NS_SWIFT_NAME(selectedControl());
@@ -67,6 +73,10 @@ typedef NS_ENUM(NSInteger, OnScreenControlsLevel) {
 - (void) setOpacity:(CGFloat)opacity forControl:(NSString*)control NS_SWIFT_NAME(setOpacity(_:forControl:));
 - (BOOL) isControlHidden:(NSString*)control NS_SWIFT_NAME(isControlHidden(_:));
 - (void) setHidden:(BOOL)hidden forControl:(NSString*)control NS_SWIFT_NAME(setHidden(_:forControl:));
+// The stream menu button can't be hidden: it may be the only way to the menu
+- (BOOL) controlCanHide:(NSString*)control NS_SWIFT_NAME(controlCanHide(_:));
+- (CGPoint) offsetForControl:(NSString*)control NS_SWIFT_NAME(offset(forControl:));
+- (void) setOffset:(CGPoint)offset forControl:(NSString*)control NS_SWIFT_NAME(setOffset(_:forControl:));
 - (void) resetControl:(NSString*)control NS_SWIFT_NAME(resetControl(_:));
 // Tap-to-toggle: a tap latches the button, the next releases it (face, shoulder, Start, Select)
 - (BOOL) controlSupportsToggle:(NSString*)control NS_SWIFT_NAME(controlSupportsToggle(_:));
